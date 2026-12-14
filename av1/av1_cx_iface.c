@@ -1197,7 +1197,13 @@ static void set_encoder_config(AV1EncoderConfig *oxcf,
   ToolCfg *const tool_cfg = &oxcf->tool_cfg;
 
   oxcf->profile = cfg->g_profile;
+#if CONFIG_MULTITHREAD
   oxcf->max_threads = (int)cfg->g_threads;
+#else
+  // Without multithread support, clamp the requested thread count to 1 so
+  // that every encoder module takes its serial path.
+  oxcf->max_threads = 1;
+#endif
 
   switch (cfg->g_usage) {
     case AOM_USAGE_REALTIME: oxcf->mode = REALTIME; break;
@@ -1502,7 +1508,7 @@ static void set_encoder_config(AV1EncoderConfig *oxcf,
   tile_cfg->enable_single_tile_decoding =
       (tile_cfg->enable_large_scale_tile) ? extra_cfg->single_tile_decoding : 0;
   if (extra_cfg->auto_tiles) {
-    set_auto_tiles(tile_cfg, cfg->g_w, cfg->g_h, cfg->g_threads);
+    set_auto_tiles(tile_cfg, cfg->g_w, cfg->g_h, oxcf->max_threads);
     extra_cfg->tile_columns = tile_cfg->tile_columns;
     extra_cfg->tile_rows = tile_cfg->tile_rows;
   } else {

@@ -486,7 +486,14 @@ static aom_codec_err_t init_decoder(aom_codec_alg_priv_t *ctx) {
 
   // If decoding in serial mode, FrameWorker thread could create tile worker
   // thread or loopfilter thread.
+#if CONFIG_MULTITHREAD
   frame_worker_data->pbi->max_threads = ctx->cfg.threads;
+#else
+  // Without multithread support the job queues used by the tile, row and
+  // post-filter workers are compiled out, so the multithreaded decode paths
+  // must not be selected. Clamp the requested thread count to 1.
+  frame_worker_data->pbi->max_threads = 1;
+#endif
   frame_worker_data->pbi->inv_tile_order = ctx->invert_tile_order;
   frame_worker_data->pbi->common.tiles.large_scale = ctx->tile_mode;
   frame_worker_data->pbi->is_annexb = ctx->is_annexb;

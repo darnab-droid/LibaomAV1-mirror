@@ -408,6 +408,9 @@ typedef struct aom_codec_enc_cfg {
    * For multi-threaded implementations, use no more than this number of
    * threads. The codec may use fewer threads than allowed. The value
    * 0 is equivalent to the value 1.
+   *
+   * If the library was configured with cmake -DCONFIG_MULTITHREAD=0, values
+   * greater than 1 are treated as 1.
    */
   unsigned int g_threads;
 

@@ -89,7 +89,12 @@ typedef struct aom_codec_stream_info {
  * decoder.
  */
 typedef struct aom_codec_dec_cfg {
-  unsigned int threads; /**< Maximum number of threads to use, default 1 */
+  /*!\brief Maximum number of threads to use, default 1
+   *
+   * If the library was configured with cmake -DCONFIG_MULTITHREAD=0, values
+   * greater than 1 are treated as 1.
+   */
+  unsigned int threads;
   unsigned int w;       /**< Width */
   unsigned int h;       /**< Height */
   unsigned int allow_lowbitdepth; /**< Allow use of low-bitdepth coding path */
