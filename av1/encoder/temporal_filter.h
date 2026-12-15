@@ -260,18 +260,18 @@ typedef struct {
   uint8_t *pred;
 } TemporalFilterData;
 
+#if CONFIG_MULTITHREAD
 // Data related to temporal filter multi-thread synchronization.
 typedef struct {
-#if CONFIG_MULTITHREAD
   // Mutex lock used for dispatching jobs.
   pthread_mutex_t *mutex_;
-#endif  // CONFIG_MULTITHREAD
   // Next temporal filter block row to be filtered.
   int next_tf_row;
   // Initialized to false, set to true by the worker thread that encounters an
   // error in order to abort the processing of other worker threads.
   bool tf_mt_exit;
 } AV1TemporalFilterSync;
+#endif  // CONFIG_MULTITHREAD
 
 // Estimates noise level from a given frame using a single plane (Y, U, or V).
 // This is an adaptation of the mehtod in the following paper:

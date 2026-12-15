@@ -1198,12 +1198,14 @@ static void set_encoder_config(AV1EncoderConfig *oxcf,
 
   oxcf->profile = cfg->g_profile;
 #if CONFIG_MULTITHREAD
-  oxcf->max_threads = (int)cfg->g_threads;
+  const unsigned int g_threads = cfg->g_threads;
 #else
-  // Without multithread support, clamp the requested thread count to 1 so
-  // that every encoder module takes its serial path.
-  oxcf->max_threads = 1;
+  // Without multithread support, always use a single thread so that every
+  // encoder module takes its serial path. The rest of this function must use
+  // this value instead of cfg->g_threads.
+  const unsigned int g_threads = 1;
 #endif
+  oxcf->max_threads = (int)g_threads;
 
   switch (cfg->g_usage) {
     case AOM_USAGE_REALTIME: oxcf->mode = REALTIME; break;
@@ -1508,7 +1510,7 @@ static void set_encoder_config(AV1EncoderConfig *oxcf,
   tile_cfg->enable_single_tile_decoding =
       (tile_cfg->enable_large_scale_tile) ? extra_cfg->single_tile_decoding : 0;
   if (extra_cfg->auto_tiles) {
-    set_auto_tiles(tile_cfg, cfg->g_w, cfg->g_h, oxcf->max_threads);
+    set_auto_tiles(tile_cfg, cfg->g_w, cfg->g_h, g_threads);
     extra_cfg->tile_columns = tile_cfg->tile_columns;
     extra_cfg->tile_rows = tile_cfg->tile_rows;
   } else {
@@ -3626,6 +3628,7 @@ static aom_codec_err_t encoder_encode(aom_codec_alg_priv_t *ctx,
       av1_compute_num_workers_for_mt(cpi);
       num_workers = av1_get_max_num_workers(cpi);
     }
+#if CONFIG_MULTITHREAD
     if (num_workers > 1 && ppi->p_mt_info.num_workers < num_workers) {
       // Obtain the maximum no. of frames that can be supported in a parallel
       // encode set.
@@ -3662,6 +3665,12 @@ static aom_codec_err_t encoder_encode(aom_codec_alg_priv_t *ctx,
       }
       av1_init_tile_thread_data(ppi, cpi->oxcf.pass == AOM_RC_FIRST_PASS);
     }
+#else
+    // Without multithread support the thread count is clamped to 1 in
+    // set_encoder_config(), so no workers are created.
+    assert(num_workers <= 1);
+    (void)num_workers;
+#endif  // CONFIG_MULTITHREAD
 
     for (int i = 0; i < ppi->num_fp_contexts; i++) {
       av1_init_frame_mt(ppi, ppi->parallel_cpi[i]);
@@ -3745,6 +3754,7 @@ static aom_codec_err_t encoder_encode(aom_codec_alg_priv_t *ctx,
         // especially for the first frame of the following gop.
         if (ppi->gf_group.frame_parallel_level[cpi->gf_frame_index] == 0) {
           status = av1_get_compressed_data(cpi, &cpi_data);
+#if CONFIG_MULTITHREAD
         } else if (ppi->gf_group.frame_parallel_level[cpi->gf_frame_index] ==
                    1) {
           // In case of an error, longjmp() would be invoked and hence "status"
@@ -3756,6 +3766,7 @@ static aom_codec_err_t encoder_encode(aom_codec_alg_priv_t *ctx,
           // set to AOM_CODEC_OK here.
           cpi = av1_get_parallel_frame_enc_data(ppi, &cpi_data);
           status = AOM_CODEC_OK;
+#endif  // CONFIG_MULTITHREAD
         }
       }
       if (status == -1) break;

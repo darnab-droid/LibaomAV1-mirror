@@ -1556,7 +1556,9 @@ void av1_alloc_tile_data(AV1_COMP *cpi) {
   const int tile_cols = cm->tiles.cols;
   const int tile_rows = cm->tiles.rows;
 
+#if CONFIG_MULTITHREAD
   av1_row_mt_mem_dealloc(cpi);
+#endif  // CONFIG_MULTITHREAD
 
   aom_free(cpi->tile_data);
   cpi->allocated_tiles = 0;
@@ -2258,7 +2260,6 @@ bool av1_build_intrabc_hash_table(AV1_COMP *cpi, int table_idx) {
 // the table of the current tile.
 static void build_intrabc_hash_tables(AV1_COMP *cpi) {
   AV1_COMMON *const cm = &cpi->common;
-  MultiThreadInfo *const mt_info = &cpi->mt_info;
   IntraBCHashInfo *const intrabc_hash_info = &cpi->td.mb.intrabc_hash_info;
   const int pic_width = cpi->source->y_crop_width;
   const int pic_height = cpi->source->y_crop_height;
@@ -2296,12 +2297,16 @@ static void build_intrabc_hash_tables(AV1_COMP *cpi) {
                        "Error allocating intrabc_hash_table and buffers");
   }
 
+#if CONFIG_MULTITHREAD
+  MultiThreadInfo *const mt_info = &cpi->mt_info;
   const int num_workers =
       AOMMIN(AOMMIN(mt_info->num_mod_workers[MOD_ENC], mt_info->num_workers),
              num_tables);
   if (num_workers > 1) {
     av1_build_intrabc_hash_tables_mt(cpi, num_workers);
-  } else {
+  } else
+#endif  // CONFIG_MULTITHREAD
+  {
     for (int i = 0; i < num_tables && !error; i++) {
       error = !av1_build_intrabc_hash_table(cpi, i);
     }
@@ -2764,33 +2769,33 @@ static inline void encode_frame_internal(AV1_COMP *cpi) {
   mt_info->pack_bs_mt_enabled = AOMMIN(mt_info->num_mod_workers[MOD_PACK_BS],
                                        cm->tiles.cols * cm->tiles.rows) > 1;
 
+#if CONFIG_MULTITHREAD
   if (oxcf->row_mt && (mt_info->num_mod_workers[MOD_ENC] > 1)) {
     mt_info->row_mt_enabled = 1;
     enc_row_mt->sync_read_ptr = av1_row_mt_sync_read;
     enc_row_mt->sync_write_ptr = av1_row_mt_sync_write;
     av1_encode_tiles_row_mt(cpi);
-  } else {
-    const int num_workers = AOMMIN(mt_info->num_mod_workers[MOD_ENC],
-                                   cm->tiles.cols * cm->tiles.rows);
-    if (num_workers > 1) {
-      av1_encode_tiles_mt(cpi);
+  } else if (AOMMIN(mt_info->num_mod_workers[MOD_ENC],
+                    cm->tiles.cols * cm->tiles.rows) > 1) {
+    av1_encode_tiles_mt(cpi);
+  } else
+#endif  // CONFIG_MULTITHREAD
+  {
+    const int num_planes = av1_num_planes(cm);
+    // Preallocate the pc_tree for nonrd and variance-based partitioning to
+    // reduce the cost of memory allocation.
+    const bool reuse_pc_tree =
+        cpi->sf.rt_sf.use_nonrd_pick_mode ||
+        cpi->sf.part_sf.partition_search_type == VAR_BASED_PARTITION;
+    if (reuse_pc_tree) {
+      av1_init_pc_tree_root(cm, td);
     } else {
-      const int num_planes = av1_num_planes(cm);
-      // Preallocate the pc_tree for nonrd and variance-based partitioning to
-      // reduce the cost of memory allocation.
-      const bool reuse_pc_tree =
-          cpi->sf.rt_sf.use_nonrd_pick_mode ||
-          cpi->sf.part_sf.partition_search_type == VAR_BASED_PARTITION;
-      if (reuse_pc_tree) {
-        av1_init_pc_tree_root(cm, td);
-      } else {
-        av1_free_pc_tree_root(td, num_planes, SEARCH_PARTITION);
-      }
-
-      encode_tiles(cpi);
-      av1_free_pc_tree_root(td, num_planes,
-                            cpi->sf.part_sf.partition_search_type);
+      av1_free_pc_tree_root(td, num_planes, SEARCH_PARTITION);
     }
+
+    encode_tiles(cpi);
+    av1_free_pc_tree_root(td, num_planes,
+                          cpi->sf.part_sf.partition_search_type);
   }
 
   // If intrabc is allowed but never selected, reset the allow_intrabc flag.

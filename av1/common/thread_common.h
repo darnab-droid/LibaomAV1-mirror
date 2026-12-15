@@ -61,6 +61,8 @@ typedef struct AV1LfSyncData {
   bool lf_mt_exit;
 } AV1LfSync;
 
+// The structures below are used only by loop restoration multi-threading.
+#if CONFIG_MULTITHREAD
 typedef struct AV1LrMTInfo {
   int v_start;
   int v_end;
@@ -81,10 +83,8 @@ typedef struct LoopRestorationWorkerData {
 
 // Looprestoration row synchronization
 typedef struct AV1LrSyncData {
-#if CONFIG_MULTITHREAD
   pthread_mutex_t *mutex_[MAX_MB_PLANE];
   pthread_cond_t *cond_[MAX_MB_PLANE];
-#endif
   // Allocate memory to store the loop-restoration block index in each row.
   int *cur_sb_col[MAX_MB_PLANE];
   // The optimal sync_range for different resolution and platform should be
@@ -95,9 +95,7 @@ typedef struct AV1LrSyncData {
 
   int num_workers;
 
-#if CONFIG_MULTITHREAD
   pthread_mutex_t *job_mutex;
-#endif
   // Row-based parallel loopfilter data
   LRWorkerData *lrworkerdata;
 
@@ -108,6 +106,7 @@ typedef struct AV1LrSyncData {
   // an error in order to abort the processing of other worker threads.
   bool lr_mt_exit;
 } AV1LrSync;
+#endif  // CONFIG_MULTITHREAD
 
 typedef struct AV1CdefWorker {
   AV1_COMMON *cm;
@@ -147,16 +146,6 @@ typedef struct AV1CdefSyncData {
   bool cdef_mt_exit;
 } AV1CdefSync;
 
-void av1_cdef_frame_mt(AV1_COMMON *const cm, MACROBLOCKD *const xd,
-                       AV1CdefWorkerData *const cdef_worker,
-                       AVxWorker *const workers, AV1CdefSync *const cdef_sync,
-                       int num_workers, cdef_init_fb_row_t cdef_init_fb_row_fn,
-                       int do_extend_border);
-void av1_cdef_init_fb_row_mt(const AV1_COMMON *const cm,
-                             const MACROBLOCKD *const xd,
-                             CdefBlockInfo *const fb_info,
-                             uint16_t **const linebuf, uint16_t *const src,
-                             struct AV1CdefSyncData *const cdef_sync, int fbr);
 void av1_cdef_copy_sb8_16(const AV1_COMMON *const cm, uint16_t *const dst,
                           int dstride, const uint8_t *src, int src_voffset,
                           int src_hoffset, int sstride, int vsize, int hsize);
@@ -170,6 +159,21 @@ void av1_cdef_copy_sb8_16_highbd(uint16_t *const dst, int dstride,
                                  int src_hoffset, int sstride, int vsize,
                                  int hsize);
 #endif  // CONFIG_AV1_HIGHBITDEPTH
+
+// The functions below implement the multithreaded paths of the loop filter,
+// CDEF and loop restoration. They are used only when more than one worker is
+// available, which requires multithread support.
+#if CONFIG_MULTITHREAD
+void av1_cdef_frame_mt(AV1_COMMON *const cm, MACROBLOCKD *const xd,
+                       AV1CdefWorkerData *const cdef_worker,
+                       AVxWorker *const workers, AV1CdefSync *const cdef_sync,
+                       int num_workers, cdef_init_fb_row_t cdef_init_fb_row_fn,
+                       int do_extend_border);
+void av1_cdef_init_fb_row_mt(const AV1_COMMON *const cm,
+                             const MACROBLOCKD *const xd,
+                             CdefBlockInfo *const fb_info,
+                             uint16_t **const linebuf, uint16_t *const src,
+                             struct AV1CdefSyncData *const cdef_sync, int fbr);
 void av1_alloc_cdef_sync(AV1_COMMON *const cm, AV1CdefSync *cdef_sync,
                          int num_workers);
 void av1_free_cdef_sync(AV1CdefSync *cdef_sync);
@@ -181,12 +185,6 @@ void av1_loop_filter_alloc(AV1LfSync *lf_sync, AV1_COMMON *cm, int rows,
 
 void av1_set_vert_loop_filter_done(AV1_COMMON *cm, AV1LfSync *lf_sync,
                                    int num_mis_in_lpf_unit_height_log2);
-
-void av1_loop_filter_frame_mt(YV12_BUFFER_CONFIG *frame, struct AV1Common *cm,
-                              struct macroblockd *xd, int plane_start,
-                              int plane_end, int partial_frame,
-                              AVxWorker *workers, int num_workers,
-                              AV1LfSync *lf_sync, int lpf_opt_level);
 
 #if !CONFIG_REALTIME_ONLY || CONFIG_AV1_DECODER
 void av1_loop_restoration_filter_frame_mt(YV12_BUFFER_CONFIG *frame,
@@ -201,6 +199,15 @@ void av1_loop_restoration_alloc(AV1LrSync *lr_sync, AV1_COMMON *cm,
 #endif  // !CONFIG_REALTIME_ONLY || CONFIG_AV1_DECODER
 
 int av1_get_intrabc_extra_top_right_sb_delay(const AV1_COMMON *cm);
+#endif  // CONFIG_MULTITHREAD
+
+// Loop filters the frame. The frame is filtered in the calling thread unless
+// num_workers is greater than 1, which requires multithread support.
+void av1_loop_filter_frame_mt(YV12_BUFFER_CONFIG *frame, struct AV1Common *cm,
+                              struct macroblockd *xd, int plane_start,
+                              int plane_end, int partial_frame,
+                              AVxWorker *workers, int num_workers,
+                              AV1LfSync *lf_sync, int lpf_opt_level);
 
 void av1_thread_loop_filter_rows(
     const YV12_BUFFER_CONFIG *const frame_buffer, AV1_COMMON *const cm,
@@ -232,6 +239,8 @@ static AOM_FORCE_INLINE bool skip_loop_filter_plane(
   return !planes_to_lf[plane];
 }
 
+// The helpers below are used only by the multithreaded loop filter.
+#if CONFIG_MULTITHREAD
 static inline void enqueue_lf_jobs(AV1LfSync *lf_sync, int start, int stop,
                                    const int planes_to_lf[MAX_MB_PLANE],
                                    int lpf_opt_level,
@@ -290,7 +299,6 @@ static inline void loop_filter_frame_mt_init(
 static inline AV1LfMTInfo *get_lf_job_info(AV1LfSync *lf_sync) {
   AV1LfMTInfo *cur_job_info = NULL;
 
-#if CONFIG_MULTITHREAD
   pthread_mutex_lock(lf_sync->job_mutex);
 
   if (!lf_sync->lf_mt_exit && lf_sync->jobs_dequeued < lf_sync->jobs_enqueued) {
@@ -299,9 +307,6 @@ static inline AV1LfMTInfo *get_lf_job_info(AV1LfSync *lf_sync) {
   }
 
   pthread_mutex_unlock(lf_sync->job_mutex);
-#else
-  (void)lf_sync;
-#endif
 
   return cur_job_info;
 }
@@ -320,6 +325,7 @@ static inline void loop_filter_data_reset(LFWorkerData *lf_data,
     lf_data->planes[i].subsampling_y = pd[i].subsampling_y;
   }
 }
+#endif  // CONFIG_MULTITHREAD
 
 static inline void set_planes_to_loop_filter(const struct loopfilter *lf,
                                              int planes_to_lf[MAX_MB_PLANE],

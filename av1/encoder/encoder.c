@@ -1771,11 +1771,13 @@ void av1_remove_primary_compressor(AV1_PRIMARY *ppi) {
     tpl_data->tpl_stats_pool[frame] = NULL;
   }
 
+#if CONFIG_MULTITHREAD
 #if !CONFIG_REALTIME_ONLY
   av1_tpl_dealloc(&tpl_data->tpl_mt_sync);
 #endif
 
   av1_terminate_workers(ppi);
+#endif  // CONFIG_MULTITHREAD
   free_thread_data(ppi);
 
   aom_free(ppi->p_mt_info.tile_thr_data);
@@ -1822,8 +1824,8 @@ void av1_remove_compressor(AV1_COMP *cpi) {
     aom_free(cm->error);
   }
   aom_free(cpi->td.tctx);
-  MultiThreadInfo *const mt_info = &cpi->mt_info;
 #if CONFIG_MULTITHREAD
+  MultiThreadInfo *const mt_info = &cpi->mt_info;
   pthread_mutex_t *const enc_row_mt_mutex_ = mt_info->enc_row_mt.mutex_;
   pthread_cond_t *const enc_row_mt_cond_ = mt_info->enc_row_mt.cond_;
   pthread_mutex_t *const gm_mt_mutex_ = mt_info->gm_sync.mutex_;
@@ -1849,7 +1851,6 @@ void av1_remove_compressor(AV1_COMP *cpi) {
     pthread_mutex_destroy(pack_bs_mt_mutex_);
     aom_free(pack_bs_mt_mutex_);
   }
-#endif
   av1_row_mt_mem_dealloc(cpi);
 
   if (mt_info->num_workers > 1) {
@@ -1861,6 +1862,7 @@ void av1_remove_compressor(AV1_COMP *cpi) {
     av1_tf_mt_dealloc(&mt_info->tf_sync);
 #endif
   }
+#endif  // CONFIG_MULTITHREAD
 
 #if CONFIG_THREE_PASS
   av1_free_thirdpass_ctx(cpi->third_pass_ctx);
@@ -2887,10 +2889,12 @@ void av1_set_frame_size(AV1_COMP *cpi, int width, int height) {
 
     const bool is_sgr_enabled = !cpi->sf.lpf_sf.disable_sgr_filter;
     av1_alloc_restoration_buffers(cm, is_sgr_enabled);
+#if CONFIG_MULTITHREAD
     // Store the allocated restoration buffers in MT object.
     if (cpi->ppi->p_mt_info.num_workers > 1) {
       av1_init_lr_mt_buffers(cpi);
     }
+#endif  // CONFIG_MULTITHREAD
   }
 #endif
 
@@ -2977,7 +2981,9 @@ static void cdef_restoration_frame(AV1_COMP *cpi, AV1_COMMON *cm,
 #if CONFIG_COLLECT_COMPONENT_TIMING
     start_timing(cpi, cdef_time);
 #endif
+#if CONFIG_MULTITHREAD
     const int num_workers = cpi->mt_info.num_mod_workers[MOD_CDEF];
+#endif  // CONFIG_MULTITHREAD
     // Find CDEF parameters
     av1_cdef_search(cpi);
 
@@ -2985,6 +2991,7 @@ static void cdef_restoration_frame(AV1_COMP *cpi, AV1_COMMON *cm,
     if ((skip_apply_postproc_filters & SKIP_APPLY_CDEF) == 0) {
       assert(!cpi->ppi->rtc_ref.non_reference_frame ||
              cpi->ppi->b_calculate_psnr);
+#if CONFIG_MULTITHREAD
       if (num_workers > 1) {
         // Extension of frame borders is multi-threaded along with cdef.
         const int do_extend_border =
@@ -2993,7 +3000,9 @@ static void cdef_restoration_frame(AV1_COMP *cpi, AV1_COMMON *cm,
                           cpi->mt_info.workers, &cpi->mt_info.cdef_sync,
                           num_workers, av1_cdef_init_fb_row_mt,
                           do_extend_border);
-      } else {
+      } else
+#endif  // CONFIG_MULTITHREAD
+      {
         av1_cdef_frame(&cm->cur_frame->buf, cm, xd, av1_cdef_init_fb_row);
       }
     }
@@ -3014,14 +3023,17 @@ static void cdef_restoration_frame(AV1_COMP *cpi, AV1_COMMON *cm,
   start_timing(cpi, loop_restoration_time);
 #endif
   if (use_restoration) {
+#if CONFIG_MULTITHREAD
     MultiThreadInfo *const mt_info = &cpi->mt_info;
     const int num_workers = mt_info->num_mod_workers[MOD_LR];
+#endif  // CONFIG_MULTITHREAD
     av1_loop_restoration_save_boundary_lines(&cm->cur_frame->buf, cm, 1);
     av1_pick_filter_restoration(cpi->source, cpi);
     if ((skip_apply_postproc_filters & SKIP_APPLY_RESTORATION) == 0 &&
         (cm->rst_info[0].frame_restoration_type != RESTORE_NONE ||
          cm->rst_info[1].frame_restoration_type != RESTORE_NONE ||
          cm->rst_info[2].frame_restoration_type != RESTORE_NONE)) {
+#if CONFIG_MULTITHREAD
       if (num_workers > 1) {
         // Extension of frame borders is multi-threaded along with loop
         // restoration filter.
@@ -3029,7 +3041,9 @@ static void cdef_restoration_frame(AV1_COMP *cpi, AV1_COMMON *cm,
         av1_loop_restoration_filter_frame_mt(
             &cm->cur_frame->buf, cm, 0, mt_info->workers, num_workers,
             &mt_info->lr_row_sync, &cpi->lr_ctxt, do_extend_border);
-      } else {
+      } else
+#endif  // CONFIG_MULTITHREAD
+      {
         av1_loop_restoration_filter_frame(&cm->cur_frame->buf, cm, 0,
                                           &cpi->lr_ctxt);
       }

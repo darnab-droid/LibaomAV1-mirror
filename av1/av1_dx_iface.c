@@ -131,7 +131,9 @@ static aom_codec_err_t decoder_destroy(aom_codec_alg_priv_t *ctx) {
       pbi->common.tpl_mvs = NULL;
       av1_remove_common(&pbi->common);
       av1_free_cdef_buffers(&pbi->common, &pbi->cdef_worker, &pbi->cdef_sync);
+#if CONFIG_MULTITHREAD
       av1_free_cdef_sync(&pbi->cdef_sync);
+#endif  // CONFIG_MULTITHREAD
       av1_free_restoration_buffers(&pbi->common);
       av1_decoder_remove(pbi);
     }
@@ -491,7 +493,7 @@ static aom_codec_err_t init_decoder(aom_codec_alg_priv_t *ctx) {
 #else
   // Without multithread support the job queues used by the tile, row and
   // post-filter workers are compiled out, so the multithreaded decode paths
-  // must not be selected. Clamp the requested thread count to 1.
+  // must not be selected. Always use a single thread.
   frame_worker_data->pbi->max_threads = 1;
 #endif
   frame_worker_data->pbi->inv_tile_order = ctx->invert_tile_order;

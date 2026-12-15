@@ -1143,9 +1143,12 @@ void av1_cdef_search(AV1_COMP *cpi) {
   // Allocate CDEF search context buffers.
   cdef_alloc_data(cm, cdef_search_ctx, use_cdef_mt);
   // Frame level mse calculation.
+#if CONFIG_MULTITHREAD
   if (use_cdef_mt) {
     av1_cdef_mse_calc_frame_mt(cpi);
-  } else {
+  } else
+#endif  // CONFIG_MULTITHREAD
+  {
     cdef_mse_calc_frame(cdef_search_ctx, cm->error, adaptive_cdef_mode);
   }
 

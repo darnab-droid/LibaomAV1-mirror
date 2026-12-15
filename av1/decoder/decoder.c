@@ -157,20 +157,20 @@ AV1Decoder *av1_decoder_create(BufferPool *const pool) {
   return pbi;
 }
 
+#if CONFIG_MULTITHREAD
 void av1_dealloc_dec_jobs(struct AV1DecTileMTData *tile_mt_info) {
   if (tile_mt_info != NULL) {
-#if CONFIG_MULTITHREAD
     if (tile_mt_info->job_mutex != NULL) {
       pthread_mutex_destroy(tile_mt_info->job_mutex);
       aom_free(tile_mt_info->job_mutex);
     }
-#endif
     aom_free(tile_mt_info->job_queue);
     // clear the structure as the source of this call may be a resize in which
     // case this call will be followed by an _alloc() which may fail.
     av1_zero(*tile_mt_info);
   }
 }
+#endif  // CONFIG_MULTITHREAD
 
 void av1_dec_free_cb_buf(AV1Decoder *pbi) {
   aom_free(pbi->cb_buffer_base);
@@ -214,19 +214,21 @@ void av1_decoder_remove(AV1Decoder *pbi) {
     pthread_cond_destroy(pbi->row_mt_cond_);
     aom_free(pbi->row_mt_cond_);
   }
-#endif
   for (i = 0; i < pbi->allocated_tiles; i++) {
     TileDataDec *const tile_data = pbi->tile_data + i;
     av1_dec_row_mt_dealloc(&tile_data->dec_row_mt_sync);
   }
+#endif  // CONFIG_MULTITHREAD
   aom_free(pbi->tile_data);
   aom_free(pbi->tile_workers);
 
+#if CONFIG_MULTITHREAD
   if (pbi->num_workers > 0) {
     av1_loop_filter_dealloc(&pbi->lf_row_sync);
     av1_loop_restoration_dealloc(&pbi->lr_row_sync);
     av1_dealloc_dec_jobs(&pbi->tile_mt_info);
   }
+#endif  // CONFIG_MULTITHREAD
 
   av1_dec_free_cb_buf(pbi);
 #if CONFIG_ACCOUNTING

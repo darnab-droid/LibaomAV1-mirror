@@ -1647,7 +1647,6 @@ int av1_check_show_filtered_frame(const YV12_BUFFER_CONFIG *frame,
 void av1_temporal_filter(AV1_COMP *cpi, const int filter_frame_lookahead_idx,
                          int gf_frame_index, FRAME_DIFF *frame_diff,
                          YV12_BUFFER_CONFIG *output_frame) {
-  MultiThreadInfo *const mt_info = &cpi->mt_info;
   // Basic informaton of the current frame.
   TemporalFilterCtx *tf_ctx = &cpi->tf_ctx;
   TemporalFilterData *tf_data = &cpi->td.tf_data;
@@ -1670,9 +1669,11 @@ void av1_temporal_filter(AV1_COMP *cpi, const int filter_frame_lookahead_idx,
   }
 
   // Perform temporal filtering process.
-  if (mt_info->num_workers > 1)
+#if CONFIG_MULTITHREAD
+  if (cpi->mt_info.num_workers > 1)
     av1_tf_do_filtering_mt(cpi);
   else
+#endif  // CONFIG_MULTITHREAD
     tf_do_filtering(cpi);
 
   if (compute_frame_diff) {

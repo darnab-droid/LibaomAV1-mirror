@@ -426,9 +426,11 @@ void av1_compute_global_motion_facade(AV1_COMP *cpi) {
     // Terminate early if the total number of reference frames is zero.
     if (cpi->gm_info.num_ref_frames[0] || cpi->gm_info.num_ref_frames[1]) {
       gm_alloc_data(cpi, &cpi->td.gm_data);
+#if CONFIG_MULTITHREAD
       if (cpi->mt_info.num_workers > 1)
         av1_global_motion_estimation_mt(cpi);
       else
+#endif  // CONFIG_MULTITHREAD
         global_motion_estimation(cpi);
       gm_dealloc_data(&cpi->td.gm_data);
       gm_info->search_done = 1;

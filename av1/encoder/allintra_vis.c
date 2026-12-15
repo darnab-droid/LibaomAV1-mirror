@@ -647,8 +647,6 @@ void av1_set_mb_wiener_variance(AV1_COMP *cpi) {
   double sum_est_rate = 0.0;
 
   MultiThreadInfo *const mt_info = &cpi->mt_info;
-  const int num_workers =
-      AOMMIN(mt_info->num_mod_workers[MOD_AI], mt_info->num_workers);
   AV1EncAllIntraMultiThreadInfo *const intra_mt = &mt_info->intra_mt;
   intra_mt->intra_sync_read_ptr = av1_row_mt_sync_read_dummy;
   intra_mt->intra_sync_write_ptr = av1_row_mt_sync_write_dummy;
@@ -656,12 +654,17 @@ void av1_set_mb_wiener_variance(AV1_COMP *cpi) {
   // TODO(chengchen): properly accumulate the distortion and rate in
   // av1_calc_mb_wiener_var_mt(). Until then, call calc_mb_wiener_var() if
   // auto_intra_tools_off is true.
+#if CONFIG_MULTITHREAD
+  const int num_workers =
+      AOMMIN(mt_info->num_mod_workers[MOD_AI], mt_info->num_workers);
   if (num_workers > 1 && !cpi->oxcf.intra_mode_cfg.auto_intra_tools_off) {
     intra_mt->intra_sync_read_ptr = av1_row_mt_sync_read;
     intra_mt->intra_sync_write_ptr = av1_row_mt_sync_write;
     av1_calc_mb_wiener_var_mt(cpi, num_workers, &sum_rec_distortion,
                               &sum_est_rate);
-  } else {
+  } else
+#endif  // CONFIG_MULTITHREAD
+  {
     calc_mb_wiener_var(cpi, &sum_rec_distortion, &sum_est_rate);
   }
 

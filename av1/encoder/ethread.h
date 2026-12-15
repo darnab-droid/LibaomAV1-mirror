@@ -30,14 +30,61 @@ typedef struct EncWorkerData {
   int thread_id;
 } EncWorkerData;
 
-void av1_row_mt_sync_read(AV1EncRowMultiThreadSync *row_mt_sync, int r, int c);
-void av1_row_mt_sync_write(AV1EncRowMultiThreadSync *row_mt_sync, int r, int c,
-                           int cols);
-
 void av1_row_mt_sync_read_dummy(AV1EncRowMultiThreadSync *row_mt_sync, int r,
                                 int c);
 void av1_row_mt_sync_write_dummy(AV1EncRowMultiThreadSync *row_mt_sync, int r,
                                  int c, int cols);
+
+#if !CONFIG_REALTIME_ONLY
+int av1_fp_compute_num_enc_workers(AV1_COMP *cpi);
+#endif
+
+void av1_accumulate_frame_counts(struct FRAME_COUNTS *acc_counts,
+                                 const struct FRAME_COUNTS *counts);
+
+#if !CONFIG_REALTIME_ONLY
+void av1_tpl_row_mt_sync_read_dummy(AV1TplRowMultiThreadSync *tpl_mt_sync,
+                                    int r, int c);
+void av1_tpl_row_mt_sync_write_dummy(AV1TplRowMultiThreadSync *tpl_mt_sync,
+                                     int r, int c, int cols);
+#endif  // !CONFIG_REALTIME_ONLY
+
+void av1_compute_num_workers_for_mt(AV1_COMP *cpi);
+
+int av1_get_max_num_workers(const AV1_COMP *cpi);
+
+void av1_init_frame_mt(AV1_PRIMARY *ppi, AV1_COMP *cpi);
+
+void av1_init_cdef_worker(AV1_COMP *cpi);
+
+int av1_get_num_mod_workers_for_alloc(const PrimaryMultiThreadInfo *p_mt_info,
+                                      MULTI_THREADED_MODULES mod_name);
+
+int av1_compute_num_fp_contexts(AV1_PRIMARY *ppi, AV1EncoderConfig *oxcf);
+
+int av1_check_fpmt_config(AV1_PRIMARY *const ppi,
+                          const AV1EncoderConfig *const oxcf);
+
+// The functions below implement the multithreaded paths of the encoder. They
+// are used only when more than one worker is available, which requires
+// multithread support: without it the thread count is clamped to 1 in
+// set_encoder_config().
+#if CONFIG_MULTITHREAD
+void av1_create_workers(AV1_PRIMARY *ppi, int num_workers);
+
+void av1_terminate_workers(AV1_PRIMARY *ppi);
+
+void av1_init_tile_thread_data(AV1_PRIMARY *ppi, int is_first_pass);
+
+void av1_init_mt_sync(AV1_COMP *cpi, int is_first_pass);
+
+void av1_row_mt_mem_dealloc(AV1_COMP *cpi);
+
+void av1_row_mt_sync_mem_dealloc(AV1EncRowMultiThreadSync *row_mt_sync);
+
+void av1_row_mt_sync_read(AV1EncRowMultiThreadSync *row_mt_sync, int r, int c);
+void av1_row_mt_sync_write(AV1EncRowMultiThreadSync *row_mt_sync, int r, int c,
+                           int cols);
 
 void av1_encode_tiles_mt(struct AV1_COMP *cpi);
 void av1_encode_tiles_row_mt(struct AV1_COMP *cpi);
@@ -45,26 +92,12 @@ void av1_encode_tiles_row_mt(struct AV1_COMP *cpi);
 // Builds all the intrabc hash tables with num_workers threads.
 void av1_build_intrabc_hash_tables_mt(struct AV1_COMP *cpi, int num_workers);
 
-#if !CONFIG_REALTIME_ONLY
-void av1_fp_encode_tiles_row_mt(AV1_COMP *cpi);
-
-int av1_fp_compute_num_enc_workers(AV1_COMP *cpi);
-#endif
-
-void av1_accumulate_frame_counts(struct FRAME_COUNTS *acc_counts,
-                                 const struct FRAME_COUNTS *counts);
-
-void av1_row_mt_mem_dealloc(AV1_COMP *cpi);
-
-void av1_row_mt_sync_mem_dealloc(AV1EncRowMultiThreadSync *row_mt_sync);
-
 void av1_global_motion_estimation_mt(AV1_COMP *cpi);
 
 #if !CONFIG_REALTIME_ONLY
-void av1_tpl_row_mt_sync_read_dummy(AV1TplRowMultiThreadSync *tpl_mt_sync,
-                                    int r, int c);
-void av1_tpl_row_mt_sync_write_dummy(AV1TplRowMultiThreadSync *tpl_mt_sync,
-                                     int r, int c, int cols);
+void av1_init_lr_mt_buffers(AV1_COMP *cpi);
+
+void av1_fp_encode_tiles_row_mt(AV1_COMP *cpi);
 
 void av1_tpl_row_mt_sync_read(AV1TplRowMultiThreadSync *tpl_mt_sync, int r,
                               int c);
@@ -74,7 +107,6 @@ void av1_tpl_row_mt_sync_write(AV1TplRowMultiThreadSync *tpl_mt_sync, int r,
 void av1_mc_flow_dispenser_mt(AV1_COMP *cpi);
 
 void av1_tpl_dealloc(AV1TplRowMultiThreadSync *tpl_sync);
-
 #endif  // !CONFIG_REALTIME_ONLY
 
 void av1_calc_mb_wiener_var_mt(AV1_COMP *cpi, int num_workers,
@@ -84,31 +116,6 @@ void av1_calc_mb_wiener_var_mt(AV1_COMP *cpi, int num_workers,
 void av1_tf_do_filtering_mt(AV1_COMP *cpi);
 
 void av1_tf_mt_dealloc(AV1TemporalFilterSync *tf_sync);
-
-void av1_compute_num_workers_for_mt(AV1_COMP *cpi);
-
-int av1_get_max_num_workers(const AV1_COMP *cpi);
-
-void av1_create_workers(AV1_PRIMARY *ppi, int num_workers);
-
-void av1_terminate_workers(AV1_PRIMARY *ppi);
-
-void av1_init_frame_mt(AV1_PRIMARY *ppi, AV1_COMP *cpi);
-
-void av1_init_cdef_worker(AV1_COMP *cpi);
-
-#if !CONFIG_REALTIME_ONLY
-void av1_init_lr_mt_buffers(AV1_COMP *cpi);
-#endif
-
-#if CONFIG_MULTITHREAD
-void av1_init_mt_sync(AV1_COMP *cpi, int is_first_pass);
-#endif  // CONFIG_MULTITHREAD
-
-int av1_get_num_mod_workers_for_alloc(const PrimaryMultiThreadInfo *p_mt_info,
-                                      MULTI_THREADED_MODULES mod_name);
-
-void av1_init_tile_thread_data(AV1_PRIMARY *ppi, int is_first_pass);
 
 void av1_cdef_mse_calc_frame_mt(AV1_COMP *cpi);
 
@@ -124,13 +131,10 @@ void av1_write_tile_obu_mt(AV1_COMP *const cpi, uint8_t *const dst,
                            uint32_t *const obu_header_size,
                            uint8_t **tile_data_start, const int num_workers);
 
-int av1_compute_num_fp_contexts(AV1_PRIMARY *ppi, AV1EncoderConfig *oxcf);
-
-int av1_check_fpmt_config(AV1_PRIMARY *const ppi,
-                          const AV1EncoderConfig *const oxcf);
-
 void av1_compress_parallel_frames(AV1_PRIMARY *const ppi,
                                   AV1_COMP_DATA *const first_cpi_data);
+#endif  // CONFIG_MULTITHREAD
+
 #ifdef __cplusplus
 }  // extern "C"
 #endif

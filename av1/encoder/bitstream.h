@@ -63,6 +63,8 @@ typedef struct {
   int new_tg;                // Flag to indicate starting of a new tile-group
 } PackBSParams;
 
+// The structures below are used only by pack bitstream multi-threading.
+#if CONFIG_MULTITHREAD
 typedef struct {
   uint64_t abs_sum_level;
   uint16_t tile_idx;
@@ -70,10 +72,8 @@ typedef struct {
 
 // Pack bitstream data for pack bitstream multi-threading.
 typedef struct {
-#if CONFIG_MULTITHREAD
   // Mutex lock used while dispatching jobs.
   pthread_mutex_t *mutex_;
-#endif
   // Tile order structure of pack bitstream multithreading.
   PackBSTileOrder pack_bs_tile_order[MAX_TILES];
 
@@ -83,6 +83,7 @@ typedef struct {
   // error in order to abort the processing of other worker threads.
   bool pack_bs_mt_exit;
 } AV1EncPackBSSync;
+#endif  // CONFIG_MULTITHREAD
 
 /*!\endcond */
 

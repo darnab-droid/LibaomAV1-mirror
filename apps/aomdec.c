@@ -569,8 +569,9 @@ static int main_loop(int argc, const char **argv_) {
       cfg.threads = arg_parse_uint(&arg);
 #if !CONFIG_MULTITHREAD
       if (cfg.threads > 1) {
-        die("Error: --threads=%d is not supported when CONFIG_MULTITHREAD = "
-            "0.\n",
+        aom_tools_warn(
+            "--threads=%u ignored: enforcing --threads=1 when "
+            "CONFIG_MULTITHREAD = 0.",
             cfg.threads);
       }
 #endif

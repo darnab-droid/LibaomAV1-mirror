@@ -2536,6 +2536,7 @@ static inline void decoder_alloc_tile_data(AV1Decoder *pbi, const int n_tiles) {
   pbi->allocated_row_mt_sync_rows = 0;
 }
 
+#if CONFIG_MULTITHREAD
 // Set up nsync by width.
 static inline int get_sync_range(int width) {
 // nsync numbers are picked by testing.
@@ -2558,7 +2559,6 @@ static inline int get_sync_range(int width) {
 static inline void dec_row_mt_alloc(AV1DecRowMTSync *dec_row_mt_sync,
                                     AV1_COMMON *cm, int rows) {
   dec_row_mt_sync->allocated_sb_rows = rows;
-#if CONFIG_MULTITHREAD
   {
     int i;
 
@@ -2578,7 +2578,6 @@ static inline void dec_row_mt_alloc(AV1DecRowMTSync *dec_row_mt_sync,
       }
     }
   }
-#endif  // CONFIG_MULTITHREAD
 
   CHECK_MEM_ERROR(cm, dec_row_mt_sync->cur_sb_col,
                   aom_malloc(sizeof(*(dec_row_mt_sync->cur_sb_col)) * rows));
@@ -2590,7 +2589,6 @@ static inline void dec_row_mt_alloc(AV1DecRowMTSync *dec_row_mt_sync,
 // Deallocate decoder row synchronization related mutex and data
 void av1_dec_row_mt_dealloc(AV1DecRowMTSync *dec_row_mt_sync) {
   if (dec_row_mt_sync != NULL) {
-#if CONFIG_MULTITHREAD
     int i;
     if (dec_row_mt_sync->mutex_ != NULL) {
       for (i = 0; i < dec_row_mt_sync->allocated_sb_rows; ++i) {
@@ -2604,7 +2602,6 @@ void av1_dec_row_mt_dealloc(AV1DecRowMTSync *dec_row_mt_sync) {
       }
       aom_free(dec_row_mt_sync->cond_);
     }
-#endif  // CONFIG_MULTITHREAD
     aom_free(dec_row_mt_sync->cur_sb_col);
 
     // clear the structure as the source of this call may be a resize in which
@@ -2615,7 +2612,6 @@ void av1_dec_row_mt_dealloc(AV1DecRowMTSync *dec_row_mt_sync) {
 
 static inline void sync_read(AV1DecRowMTSync *const dec_row_mt_sync, int r,
                              int c) {
-#if CONFIG_MULTITHREAD
   const int nsync = dec_row_mt_sync->sync_range;
 
   if (r && !(c & (nsync - 1))) {
@@ -2628,16 +2624,10 @@ static inline void sync_read(AV1DecRowMTSync *const dec_row_mt_sync, int r,
     }
     pthread_mutex_unlock(mutex);
   }
-#else
-  (void)dec_row_mt_sync;
-  (void)r;
-  (void)c;
-#endif  // CONFIG_MULTITHREAD
 }
 
 static inline void sync_write(AV1DecRowMTSync *const dec_row_mt_sync, int r,
                               int c, const int sb_cols) {
-#if CONFIG_MULTITHREAD
   const int nsync = dec_row_mt_sync->sync_range;
   int cur;
   int sig = 1;
@@ -2657,12 +2647,6 @@ static inline void sync_write(AV1DecRowMTSync *const dec_row_mt_sync, int r,
     pthread_cond_signal(&dec_row_mt_sync->cond_[r]);
     pthread_mutex_unlock(&dec_row_mt_sync->mutex_[r]);
   }
-#else
-  (void)dec_row_mt_sync;
-  (void)r;
-  (void)c;
-  (void)sb_cols;
-#endif  // CONFIG_MULTITHREAD
 }
 
 static inline void signal_decoding_done_for_erroneous_row(
@@ -2701,13 +2685,9 @@ static inline void decode_tile_sb_row(AV1Decoder *pbi, ThreadData *const td,
 
     sync_read(&tile_data->dec_row_mt_sync, sb_row_in_tile, sb_col_in_tile);
 
-#if CONFIG_MULTITHREAD
     pthread_mutex_lock(pbi->row_mt_mutex_);
-#endif
     row_mt_exit = pbi->frame_row_mt_info.row_mt_exit;
-#if CONFIG_MULTITHREAD
     pthread_mutex_unlock(pbi->row_mt_mutex_);
-#endif
 
     if (!row_mt_exit) {
       // Decoding of the super-block
@@ -2719,6 +2699,7 @@ static inline void decode_tile_sb_row(AV1Decoder *pbi, ThreadData *const td,
                sb_cols_in_tile);
   }
 }
+#endif  // CONFIG_MULTITHREAD
 
 static int check_trailing_bits_after_symbol_coder(aom_reader *r) {
   if (aom_reader_has_overflowed(r)) return -1;
@@ -2988,9 +2969,9 @@ static const uint8_t *decode_tiles(AV1Decoder *pbi, const uint8_t *data,
   return aom_reader_find_end(&tile_data->bit_reader);
 }
 
+#if CONFIG_MULTITHREAD
 static TileJobsDec *get_dec_job_info(AV1DecTileMT *tile_mt_info) {
   TileJobsDec *cur_job_info = NULL;
-#if CONFIG_MULTITHREAD
   pthread_mutex_lock(tile_mt_info->job_mutex);
 
   if (tile_mt_info->jobs_dequeued < tile_mt_info->jobs_enqueued) {
@@ -2999,9 +2980,6 @@ static TileJobsDec *get_dec_job_info(AV1DecTileMT *tile_mt_info) {
   }
 
   pthread_mutex_unlock(tile_mt_info->job_mutex);
-#else
-  (void)tile_mt_info;
-#endif
   return cur_job_info;
 }
 
@@ -3210,12 +3188,10 @@ static int get_next_job_info(AV1Decoder *const pbi,
   frame_row_mt_info->mi_rows_decode_started += sb_mi_size;
   assert(frame_row_mt_info->mi_rows_parse_done >=
          frame_row_mt_info->mi_rows_decode_started);
-#if CONFIG_MULTITHREAD
   if (frame_row_mt_info->mi_rows_decode_started ==
       frame_row_mt_info->mi_rows_to_decode) {
     pthread_cond_broadcast(pbi->row_mt_cond_);
   }
-#endif
 
   return 1;
 }
@@ -3224,21 +3200,17 @@ static inline void signal_parse_sb_row_done(AV1Decoder *const pbi,
                                             TileDataDec *const tile_data,
                                             const int sb_mi_size) {
   AV1DecRowMTInfo *frame_row_mt_info = &pbi->frame_row_mt_info;
-#if CONFIG_MULTITHREAD
   pthread_mutex_lock(pbi->row_mt_mutex_);
-#endif
   assert(frame_row_mt_info->mi_rows_parse_done >=
          frame_row_mt_info->mi_rows_decode_started);
   tile_data->dec_row_mt_sync.mi_rows_parse_done += sb_mi_size;
   frame_row_mt_info->mi_rows_parse_done += sb_mi_size;
-#if CONFIG_MULTITHREAD
   // A new decode job is available. Wake up one worker thread to handle the
   // new decode job.
   // NOTE: This assumes we bump mi_rows_parse_done and mi_rows_decode_started
   // by the same increment (sb_mi_size).
   pthread_cond_signal(pbi->row_mt_cond_);
   pthread_mutex_unlock(pbi->row_mt_mutex_);
-#endif
 }
 
 // This function is very similar to decode_tile(). It would be good to figure
@@ -3297,14 +3269,10 @@ static int row_mt_worker_hook(void *arg1, void *arg2) {
   if (setjmp(thread_data->error_info.jmp)) {
     thread_data->error_info.setjmp = 0;
     thread_data->td->dcb.corrupted = 1;
-#if CONFIG_MULTITHREAD
     pthread_mutex_lock(pbi->row_mt_mutex_);
-#endif
     frame_row_mt_info->row_mt_exit = 1;
-#if CONFIG_MULTITHREAD
     pthread_cond_broadcast(pbi->row_mt_cond_);
     pthread_mutex_unlock(pbi->row_mt_mutex_);
-#endif
     // If any SB row (erroneous row) processed by a thread encounters an
     // internal error, there is a need to indicate other threads that decoding
     // of the erroneous row is complete. This ensures that other threads which
@@ -3330,22 +3298,14 @@ static int row_mt_worker_hook(void *arg1, void *arg2) {
       TileDataDec *const tile_data = cur_job_info->tile_data;
       tile_worker_hook_init(pbi, thread_data, tile_buffer, tile_data,
                             allow_update_cdf);
-#if CONFIG_MULTITHREAD
       pthread_mutex_lock(pbi->row_mt_mutex_);
-#endif
       tile_data->dec_row_mt_sync.num_threads_working++;
-#if CONFIG_MULTITHREAD
       pthread_mutex_unlock(pbi->row_mt_mutex_);
-#endif
       // decode tile
       parse_tile_row_mt(pbi, td, tile_data);
-#if CONFIG_MULTITHREAD
       pthread_mutex_lock(pbi->row_mt_mutex_);
-#endif
       tile_data->dec_row_mt_sync.num_threads_working--;
-#if CONFIG_MULTITHREAD
       pthread_mutex_unlock(pbi->row_mt_mutex_);
-#endif
     } else {
       break;
     }
@@ -3353,14 +3313,10 @@ static int row_mt_worker_hook(void *arg1, void *arg2) {
 
   if (td->dcb.corrupted) {
     thread_data->error_info.setjmp = 0;
-#if CONFIG_MULTITHREAD
     pthread_mutex_lock(pbi->row_mt_mutex_);
-#endif
     frame_row_mt_info->row_mt_exit = 1;
-#if CONFIG_MULTITHREAD
     pthread_cond_broadcast(pbi->row_mt_cond_);
     pthread_mutex_unlock(pbi->row_mt_mutex_);
-#endif
     return 0;
   }
 
@@ -3370,17 +3326,11 @@ static int row_mt_worker_hook(void *arg1, void *arg2) {
     AV1DecRowMTJobInfo next_job_info;
     int end_of_frame = 0;
 
-#if CONFIG_MULTITHREAD
     pthread_mutex_lock(pbi->row_mt_mutex_);
-#endif
     while (!get_next_job_info(pbi, &next_job_info, &end_of_frame)) {
-#if CONFIG_MULTITHREAD
       pthread_cond_wait(pbi->row_mt_cond_, pbi->row_mt_mutex_);
-#endif
     }
-#if CONFIG_MULTITHREAD
     pthread_mutex_unlock(pbi->row_mt_mutex_);
-#endif
 
     if (end_of_frame) break;
 
@@ -3398,13 +3348,9 @@ static int row_mt_worker_hook(void *arg1, void *arg2) {
 
     decode_tile_sb_row(pbi, td, &tile_data->tile_info, mi_row);
 
-#if CONFIG_MULTITHREAD
     pthread_mutex_lock(pbi->row_mt_mutex_);
-#endif
     dec_row_mt_sync->num_threads_working--;
-#if CONFIG_MULTITHREAD
     pthread_mutex_unlock(pbi->row_mt_mutex_);
-#endif
   }
   thread_data->error_info.setjmp = 0;
   return !td->dcb.corrupted;
@@ -3444,7 +3390,6 @@ static inline void alloc_dec_jobs(AV1DecTileMT *tile_mt_info, AV1_COMMON *cm,
   tile_mt_info->alloc_tile_rows = tile_rows;
   tile_mt_info->alloc_tile_cols = tile_cols;
   int num_tiles = tile_rows * tile_cols;
-#if CONFIG_MULTITHREAD
   {
     CHECK_MEM_ERROR(cm, tile_mt_info->job_mutex,
                     aom_malloc(sizeof(*tile_mt_info->job_mutex) * num_tiles));
@@ -3453,10 +3398,10 @@ static inline void alloc_dec_jobs(AV1DecTileMT *tile_mt_info, AV1_COMMON *cm,
       pthread_mutex_init(&tile_mt_info->job_mutex[i], NULL);
     }
   }
-#endif
   CHECK_MEM_ERROR(cm, tile_mt_info->job_queue,
                   aom_malloc(sizeof(*tile_mt_info->job_queue) * num_tiles));
 }
+#endif  // CONFIG_MULTITHREAD
 
 void av1_free_mc_tmp_buf(ThreadData *thread_data) {
   int ref;
@@ -3518,6 +3463,7 @@ static inline void allocate_mc_tmp_buf(AV1_COMMON *const cm,
   }
 }
 
+#if CONFIG_MULTITHREAD
 static inline void reset_dec_workers(AV1Decoder *pbi, AVxWorkerHook worker_hook,
                                      int num_workers) {
   const AVxWorkerInterface *const winterface = aom_get_worker_interface();
@@ -3815,7 +3761,6 @@ static inline void row_mt_frame_init(AV1Decoder *pbi, int tile_rows_start,
     }
   }
 
-#if CONFIG_MULTITHREAD
   if (pbi->row_mt_mutex_ == NULL) {
     CHECK_MEM_ERROR(cm, pbi->row_mt_mutex_,
                     aom_malloc(sizeof(*(pbi->row_mt_mutex_))));
@@ -3831,7 +3776,6 @@ static inline void row_mt_frame_init(AV1Decoder *pbi, int tile_rows_start,
       pthread_cond_init(pbi->row_mt_cond_, NULL);
     }
   }
-#endif
 }
 
 static const uint8_t *decode_tiles_row_mt(AV1Decoder *pbi, const uint8_t *data,
@@ -3962,6 +3906,7 @@ static const uint8_t *decode_tiles_row_mt(AV1Decoder *pbi, const uint8_t *data,
 
   return aom_reader_find_end(&tile_data->bit_reader);
 }
+#endif  // CONFIG_MULTITHREAD
 
 static inline void error_handler(void *data) {
   AV1_COMMON *const cm = (AV1_COMMON *)data;
@@ -5373,7 +5318,6 @@ void av1_decode_tg_tiles_and_wrapup(AV1Decoder *pbi, const uint8_t *data,
   AV1_COMMON *const cm = &pbi->common;
   CommonTileParams *const tiles = &cm->tiles;
   MACROBLOCKD *const xd = &pbi->dcb.xd;
-  const int tile_count_tg = end_tile - start_tile + 1;
 
   xd->error_info = cm->error;
   if (initialize_flag) setup_frame_info(pbi);
@@ -5387,6 +5331,8 @@ void av1_decode_tg_tiles_and_wrapup(AV1Decoder *pbi, const uint8_t *data,
 #if CONFIG_COLLECT_COMPONENT_TIMING
   start_timing(pbi, decode_tiles_time);
 #endif
+#if CONFIG_MULTITHREAD
+  const int tile_count_tg = end_tile - start_tile + 1;
   if (pbi->max_threads > 1 && !(tiles->large_scale && !pbi->ext_tile_debug) &&
       pbi->row_mt)
     *p_data_end =
@@ -5395,6 +5341,7 @@ void av1_decode_tg_tiles_and_wrapup(AV1Decoder *pbi, const uint8_t *data,
            !(tiles->large_scale && !pbi->ext_tile_debug))
     *p_data_end = decode_tiles_mt(pbi, data, data_end, start_tile, end_tile);
   else
+#endif  // CONFIG_MULTITHREAD
     *p_data_end = decode_tiles(pbi, data, data_end, start_tile, end_tile);
 #if CONFIG_COLLECT_COMPONENT_TIMING
   end_timing(pbi, decode_tiles_time);
@@ -5411,7 +5358,9 @@ void av1_decode_tg_tiles_and_wrapup(AV1Decoder *pbi, const uint8_t *data,
 
   av1_alloc_cdef_buffers(cm, &pbi->cdef_worker, &pbi->cdef_sync,
                          pbi->num_workers, 1);
+#if CONFIG_MULTITHREAD
   av1_alloc_cdef_sync(cm, &pbi->cdef_sync, pbi->num_workers);
+#endif  // CONFIG_MULTITHREAD
 
   if (!cm->features.allow_intrabc && !tiles->single_tile_decoding) {
 #if CONFIG_COLLECT_COMPONENT_TIMING
@@ -5436,9 +5385,11 @@ void av1_decode_tg_tiles_and_wrapup(AV1Decoder *pbi, const uint8_t *data,
         cm->rst_info[0].frame_restoration_type != RESTORE_NONE ||
         cm->rst_info[1].frame_restoration_type != RESTORE_NONE ||
         cm->rst_info[2].frame_restoration_type != RESTORE_NONE;
+#if CONFIG_MULTITHREAD
     // Frame border extension is not required in the decoder
     // as it happens in extend_mc_border().
     int do_extend_border_mt = 0;
+#endif  // CONFIG_MULTITHREAD
 
 #if CONFIG_COLLECT_COMPONENT_TIMING
     start_timing(pbi, cdef_and_lr_time);
@@ -5449,12 +5400,15 @@ void av1_decode_tg_tiles_and_wrapup(AV1Decoder *pbi, const uint8_t *data,
                                                  cm, 0);
 
       if (do_cdef) {
+#if CONFIG_MULTITHREAD
         if (pbi->num_workers > 1) {
           av1_cdef_frame_mt(cm, &pbi->dcb.xd, pbi->cdef_worker,
                             pbi->tile_workers, &pbi->cdef_sync,
                             pbi->num_workers, av1_cdef_init_fb_row_mt,
                             do_extend_border_mt);
-        } else {
+        } else
+#endif  // CONFIG_MULTITHREAD
+        {
           av1_cdef_frame(&pbi->common.cur_frame->buf, cm, &pbi->dcb.xd,
                          av1_cdef_init_fb_row);
         }
@@ -5465,12 +5419,15 @@ void av1_decode_tg_tiles_and_wrapup(AV1Decoder *pbi, const uint8_t *data,
       if (do_loop_restoration) {
         av1_loop_restoration_save_boundary_lines(&pbi->common.cur_frame->buf,
                                                  cm, 1);
+#if CONFIG_MULTITHREAD
         if (pbi->num_workers > 1) {
           av1_loop_restoration_filter_frame_mt(
               (YV12_BUFFER_CONFIG *)xd->cur_buf, cm, optimized_loop_restoration,
               pbi->tile_workers, pbi->num_workers, &pbi->lr_row_sync,
               &pbi->lr_ctxt, do_extend_border_mt);
-        } else {
+        } else
+#endif  // CONFIG_MULTITHREAD
+        {
           av1_loop_restoration_filter_frame((YV12_BUFFER_CONFIG *)xd->cur_buf,
                                             cm, optimized_loop_restoration,
                                             &pbi->lr_ctxt);
@@ -5480,12 +5437,15 @@ void av1_decode_tg_tiles_and_wrapup(AV1Decoder *pbi, const uint8_t *data,
       // In no cdef and no superres case. Provide an optimized version of
       // loop_restoration_filter.
       if (do_loop_restoration) {
+#if CONFIG_MULTITHREAD
         if (pbi->num_workers > 1) {
           av1_loop_restoration_filter_frame_mt(
               (YV12_BUFFER_CONFIG *)xd->cur_buf, cm, optimized_loop_restoration,
               pbi->tile_workers, pbi->num_workers, &pbi->lr_row_sync,
               &pbi->lr_ctxt, do_extend_border_mt);
-        } else {
+        } else
+#endif  // CONFIG_MULTITHREAD
+        {
           av1_loop_restoration_filter_frame((YV12_BUFFER_CONFIG *)xd->cur_buf,
                                             cm, optimized_loop_restoration,
                                             &pbi->lr_ctxt);

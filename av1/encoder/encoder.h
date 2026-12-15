@@ -1659,6 +1659,7 @@ typedef struct {
  */
 #define MAX_PARALLEL_FRAMES 4
 
+#if CONFIG_MULTITHREAD
 /*!
  * \brief Buffers to be backed up during parallel encode set to be restored
  * later.
@@ -1684,6 +1685,7 @@ typedef struct RestoreStateBuffers {
    */
   RestorationLineBuffers *rlbs;
 } RestoreStateBuffers;
+#endif  // CONFIG_MULTITHREAD
 
 /*!
  * \brief Parameters related to restoration types.
@@ -1828,6 +1830,7 @@ typedef struct MultiThreadInfo {
    */
   AV1LfSync lf_row_sync;
 
+#if CONFIG_MULTITHREAD
   /*!
    * Loop Restoration multi-threading object.
    */
@@ -1847,6 +1850,7 @@ typedef struct MultiThreadInfo {
    * Temporal Filter multi-threading object.
    */
   AV1TemporalFilterSync tf_sync;
+#endif  // CONFIG_MULTITHREAD
 
   /*!
    * CDEF search multi-threading object.
@@ -1858,10 +1862,12 @@ typedef struct MultiThreadInfo {
    */
   AV1CdefWorkerData *cdef_worker;
 
+#if CONFIG_MULTITHREAD
   /*!
    * Buffers to be stored/restored before/after parallel encode.
    */
   RestoreStateBuffers restore_state_buf;
+#endif  // CONFIG_MULTITHREAD
 
   /*!
    * In multi-threaded realtime encoding with row-mt enabled, pipeline

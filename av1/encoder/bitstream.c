@@ -4099,6 +4099,7 @@ static void write_tile_obu_size(AV1_COMP *const cpi, uint8_t *const dst,
   }
 }
 
+#if CONFIG_MULTITHREAD
 // As per the experiments, single-thread bitstream packing is better for
 // frames with a smaller bitstream size. This behavior is due to setup time
 // overhead of multithread function would be more than that of time required
@@ -4132,6 +4133,7 @@ static int calc_pack_bs_mt_workers(const TileDataEnc *tile_data, int num_tiles,
   }
   return ideal_num_workers;
 }
+#endif  // CONFIG_MULTITHREAD
 
 static inline uint32_t pack_tiles_in_tg_obus(
     AV1_COMP *const cpi, uint8_t *const dst, size_t dst_size,
@@ -4146,6 +4148,7 @@ static inline uint32_t pack_tiles_in_tg_obus(
   const int tile_rows = tiles->rows;
   const int num_tiles = tile_rows * tile_cols;
 
+#if CONFIG_MULTITHREAD
   const int num_workers = calc_pack_bs_mt_workers(
       cpi->tile_data, num_tiles, cpi->mt_info.num_mod_workers[MOD_PACK_BS],
       cpi->mt_info.pack_bs_mt_enabled);
@@ -4155,7 +4158,9 @@ static inline uint32_t pack_tiles_in_tg_obus(
                           obu_extension_header, fh_info, largest_tile_id,
                           &max_tile_size, &obu_header_size, &tile_data_start,
                           num_workers);
-  } else {
+  } else
+#endif  // CONFIG_MULTITHREAD
+  {
     write_tile_obu(cpi, dst, dst_size, &total_size, saved_wb,
                    obu_extension_header, fh_info, largest_tile_id,
                    &max_tile_size, &obu_header_size, &tile_data_start);

@@ -42,6 +42,8 @@ typedef struct {
   uint8_t *segment_map;
 } GlobalMotionData;
 
+// The structures below are used only by global motion multi-threading.
+#if CONFIG_MULTITHREAD
 typedef struct {
   // Holds the mapping of each thread to past/future direction.
   // thread_id_to_dir[i] indicates the direction id (past - 0/future - 1)
@@ -63,15 +65,14 @@ typedef struct {
   // Data related to assigning jobs for global motion multi-threading.
   GlobalMotionJobInfo job_info;
 
-#if CONFIG_MULTITHREAD
   // Mutex lock used while dispatching jobs.
   pthread_mutex_t *mutex_;
-#endif
 
   // Initialized to false, set to true by the worker thread that encounters an
   // error in order to abort the processing of other worker threads.
   bool gm_mt_exit;
 } AV1GlobalMotionSync;
+#endif  // CONFIG_MULTITHREAD
 
 void av1_convert_model_to_params(const double *params,
                                  WarpedMotionParams *model);

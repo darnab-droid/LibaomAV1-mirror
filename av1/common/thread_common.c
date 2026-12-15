@@ -31,6 +31,7 @@
 #include "av1/common/reconintra.h"
 #include "av1/common/restoration.h"
 
+#if CONFIG_MULTITHREAD
 // Set up nsync by width.
 static inline int get_sync_range(int width) {
   // nsync numbers are picked by testing. For example, for 4k
@@ -69,7 +70,6 @@ static inline int get_lr_sync_range(int width) {
 void av1_loop_filter_alloc(AV1LfSync *lf_sync, AV1_COMMON *cm, int rows,
                            int width, int num_workers) {
   lf_sync->rows = rows;
-#if CONFIG_MULTITHREAD
   {
     int i, j;
 
@@ -97,7 +97,6 @@ void av1_loop_filter_alloc(AV1LfSync *lf_sync, AV1_COMMON *cm, int rows,
       pthread_mutex_init(lf_sync->job_mutex, NULL);
     }
   }
-#endif  // CONFIG_MULTITHREAD
   CHECK_MEM_ERROR(cm, lf_sync->lfdata,
                   aom_malloc(num_workers * sizeof(*(lf_sync->lfdata))));
   lf_sync->num_workers = num_workers;
@@ -117,7 +116,6 @@ void av1_loop_filter_alloc(AV1LfSync *lf_sync, AV1_COMMON *cm, int rows,
 void av1_loop_filter_dealloc(AV1LfSync *lf_sync) {
   if (lf_sync != NULL) {
     int j;
-#if CONFIG_MULTITHREAD
     int i;
     for (j = 0; j < MAX_MB_PLANE; j++) {
       if (lf_sync->mutex_[j] != NULL) {
@@ -137,7 +135,6 @@ void av1_loop_filter_dealloc(AV1LfSync *lf_sync) {
       pthread_mutex_destroy(lf_sync->job_mutex);
       aom_free(lf_sync->job_mutex);
     }
-#endif  // CONFIG_MULTITHREAD
     aom_free(lf_sync->lfdata);
     for (j = 0; j < MAX_MB_PLANE; j++) {
       aom_free(lf_sync->cur_sb_col[j]);
@@ -153,32 +150,24 @@ void av1_loop_filter_dealloc(AV1LfSync *lf_sync) {
 void av1_alloc_cdef_sync(AV1_COMMON *const cm, AV1CdefSync *cdef_sync,
                          int num_workers) {
   if (num_workers < 1) return;
-#if CONFIG_MULTITHREAD
   if (cdef_sync->mutex_ == NULL) {
     CHECK_MEM_ERROR(cm, cdef_sync->mutex_,
                     aom_malloc(sizeof(*(cdef_sync->mutex_))));
     if (cdef_sync->mutex_) pthread_mutex_init(cdef_sync->mutex_, NULL);
   }
-#else
-  (void)cm;
-  (void)cdef_sync;
-#endif  // CONFIG_MULTITHREAD
 }
 
 void av1_free_cdef_sync(AV1CdefSync *cdef_sync) {
   if (cdef_sync == NULL) return;
-#if CONFIG_MULTITHREAD
   if (cdef_sync->mutex_ != NULL) {
     pthread_mutex_destroy(cdef_sync->mutex_);
     aom_free(cdef_sync->mutex_);
   }
-#endif  // CONFIG_MULTITHREAD
 }
 
 static inline void cdef_row_mt_sync_read(AV1CdefSync *const cdef_sync,
                                          int row) {
   if (!row) return;
-#if CONFIG_MULTITHREAD
   AV1CdefRowSync *const cdef_row_mt = cdef_sync->cdef_row_mt;
   pthread_mutex_lock(cdef_row_mt[row - 1].row_mutex_);
   while (cdef_row_mt[row - 1].is_row_done != 1)
@@ -186,23 +175,15 @@ static inline void cdef_row_mt_sync_read(AV1CdefSync *const cdef_sync,
                       cdef_row_mt[row - 1].row_mutex_);
   cdef_row_mt[row - 1].is_row_done = 0;
   pthread_mutex_unlock(cdef_row_mt[row - 1].row_mutex_);
-#else
-  (void)cdef_sync;
-#endif  // CONFIG_MULTITHREAD
 }
 
 static inline void cdef_row_mt_sync_write(AV1CdefSync *const cdef_sync,
                                           int row) {
-#if CONFIG_MULTITHREAD
   AV1CdefRowSync *const cdef_row_mt = cdef_sync->cdef_row_mt;
   pthread_mutex_lock(cdef_row_mt[row].row_mutex_);
   pthread_cond_signal(cdef_row_mt[row].row_cond_);
   cdef_row_mt[row].is_row_done = 1;
   pthread_mutex_unlock(cdef_row_mt[row].row_mutex_);
-#else
-  (void)cdef_sync;
-  (void)row;
-#endif  // CONFIG_MULTITHREAD
 }
 
 // Value of cur_sb_col[plane][r] after a worker has encountered an error. It
@@ -215,7 +196,6 @@ static inline void cdef_row_mt_sync_write(AV1CdefSync *const cdef_sync,
 static inline bool sync_read(AV1LfSync *const lf_sync, int r, int c,
                              int plane) {
   bool lf_mt_continue = true;
-#if CONFIG_MULTITHREAD
   const int nsync = lf_sync->sync_range;
 
   if (r && !(c & (nsync - 1))) {
@@ -228,18 +208,11 @@ static inline bool sync_read(AV1LfSync *const lf_sync, int r, int c,
     lf_mt_continue = lf_sync->cur_sb_col[plane][r - 1] != LF_SYNC_EXIT;
     pthread_mutex_unlock(mutex);
   }
-#else
-  (void)lf_sync;
-  (void)r;
-  (void)c;
-  (void)plane;
-#endif  // CONFIG_MULTITHREAD
   return lf_mt_continue;
 }
 
 static inline void sync_write(AV1LfSync *const lf_sync, int r, int c,
                               const int sb_cols, int plane) {
-#if CONFIG_MULTITHREAD
   const int nsync = lf_sync->sync_range;
   int cur;
   // Only signal when there are enough filtered SB for next row to run.
@@ -263,14 +236,8 @@ static inline void sync_write(AV1LfSync *const lf_sync, int r, int c,
     pthread_cond_broadcast(&lf_sync->cond_[plane][r]);
     pthread_mutex_unlock(&lf_sync->mutex_[plane][r]);
   }
-#else
-  (void)lf_sync;
-  (void)r;
-  (void)c;
-  (void)sb_cols;
-  (void)plane;
-#endif  // CONFIG_MULTITHREAD
 }
+#endif  // CONFIG_MULTITHREAD
 
 // One job of row loopfiltering.
 void av1_thread_loop_filter_rows(
@@ -283,10 +250,17 @@ void av1_thread_loop_filter_rows(
   // TODO(aomedia:3276): Pass error_info to the low-level functions as required
   // in future to handle error propagation.
   (void)error_info;
+#if CONFIG_MULTITHREAD
   const int sb_cols =
       CEIL_POWER_OF_TWO(cm->mi_params.mi_cols, MAX_MIB_SIZE_LOG2);
   const int r = mi_row >> num_mis_in_lpf_unit_height_log2;
-  int mi_col, c;
+#else
+  // Without multithread support only loop_filter_rows() calls this function,
+  // and it passes lf_sync == NULL.
+  assert(lf_sync == NULL);
+  (void)lf_sync;
+#endif  // CONFIG_MULTITHREAD
+  int mi_col;
 
   const bool joint_filter_chroma = (lpf_opt_level == 2) && plane > AOM_PLANE_Y;
   const int num_planes = joint_filter_chroma ? 2 : 1;
@@ -294,8 +268,6 @@ void av1_thread_loop_filter_rows(
 
   if (dir == 0) {
     for (mi_col = 0; mi_col < cm->mi_params.mi_cols; mi_col += MAX_MIB_SIZE) {
-      c = mi_col >> MAX_MIB_SIZE_LOG2;
-
       av1_setup_dst_planes(planes, cm->seq_params->sb_size, frame_buffer,
                            mi_row, mi_col, plane, plane + num_planes);
       if (lpf_opt_level) {
@@ -312,15 +284,18 @@ void av1_thread_loop_filter_rows(
         av1_filter_block_plane_vert(cm, xd, plane, &planes[plane], mi_row,
                                     mi_col);
       }
+#if CONFIG_MULTITHREAD
       if (lf_sync != NULL) {
+        const int c = mi_col >> MAX_MIB_SIZE_LOG2;
         sync_write(lf_sync, r, c, sb_cols, plane);
       }
+#endif  // CONFIG_MULTITHREAD
     }
   } else if (dir == 1) {
     for (mi_col = 0; mi_col < cm->mi_params.mi_cols; mi_col += MAX_MIB_SIZE) {
-      c = mi_col >> MAX_MIB_SIZE_LOG2;
-
+#if CONFIG_MULTITHREAD
       if (lf_sync != NULL) {
+        const int c = mi_col >> MAX_MIB_SIZE_LOG2;
         // Wait for vertical edge filtering of the top-right block to be
         // completed. Exit in case any worker has encountered an error.
         if (!sync_read(lf_sync, r, c, plane)) return;
@@ -328,6 +303,7 @@ void av1_thread_loop_filter_rows(
         // Wait for vertical edge filtering of the right block to be completed
         if (!sync_read(lf_sync, r + 1, c, plane)) return;
       }
+#endif  // CONFIG_MULTITHREAD
 
       av1_setup_dst_planes(planes, cm->seq_params->sb_size, frame_buffer,
                            mi_row, mi_col, plane, plane + num_planes);
@@ -349,9 +325,9 @@ void av1_thread_loop_filter_rows(
   }
 }
 
+#if CONFIG_MULTITHREAD
 void av1_set_vert_loop_filter_done(AV1_COMMON *cm, AV1LfSync *lf_sync,
                                    int num_mis_in_lpf_unit_height_log2) {
-#if CONFIG_MULTITHREAD
   const int sb_rows =
       CEIL_POWER_OF_TWO(cm->mi_params.mi_rows, num_mis_in_lpf_unit_height_log2);
 
@@ -368,11 +344,6 @@ void av1_set_vert_loop_filter_done(AV1_COMMON *cm, AV1LfSync *lf_sync,
       pthread_mutex_unlock(&lf_sync->mutex_[plane][sb_row]);
     }
   }
-#else
-  (void)cm;
-  (void)lf_sync;
-  (void)num_mis_in_lpf_unit_height_log2;
-#endif  // CONFIG_MULTITHREAD
 }
 
 static inline void sync_lf_workers(AVxWorker *const workers,
@@ -404,9 +375,7 @@ static int loop_filter_row_worker(void *arg1, void *arg2) {
   LFWorkerData *const lf_data = (LFWorkerData *)arg2;
   AV1LfMTInfo *cur_job_info;
 
-#if CONFIG_MULTITHREAD
   pthread_mutex_t *job_mutex_ = lf_sync->job_mutex;
-#endif
 
   struct aom_internal_error_info *const error_info = &lf_data->error_info;
 
@@ -415,11 +384,9 @@ static int loop_filter_row_worker(void *arg1, void *arg2) {
   // before it returns.
   if (setjmp(error_info->jmp)) {
     error_info->setjmp = 0;
-#if CONFIG_MULTITHREAD
     pthread_mutex_lock(job_mutex_);
     lf_sync->lf_mt_exit = true;
     pthread_mutex_unlock(job_mutex_);
-#endif
     av1_set_vert_loop_filter_done(lf_data->cm, lf_sync, MAX_MIB_SIZE_LOG2);
     return 0;
   }
@@ -470,6 +437,7 @@ static void loop_filter_rows_mt(YV12_BUFFER_CONFIG *frame, AV1_COMMON *cm,
 
   sync_lf_workers(workers, cm, num_workers);
 }
+#endif  // CONFIG_MULTITHREAD
 
 static void loop_filter_rows(YV12_BUFFER_CONFIG *frame, AV1_COMMON *cm,
                              MACROBLOCKD *xd, int start, int stop,
@@ -519,20 +487,29 @@ void av1_loop_filter_frame_mt(YV12_BUFFER_CONFIG *frame, AV1_COMMON *cm,
   end_mi_row = start_mi_row + mi_rows_to_filter;
   av1_loop_filter_frame_init(cm, plane_start, plane_end);
 
+#if CONFIG_MULTITHREAD
   if (num_workers > 1) {
     // Enqueue and execute loopfiltering jobs.
     loop_filter_rows_mt(frame, cm, xd, start_mi_row, end_mi_row, planes_to_lf,
                         workers, num_workers, lf_sync, lpf_opt_level);
-  } else {
+  } else
+#else
+  // Without multithread support the thread count is clamped to 1, so the
+  // frame is always filtered in the main thread.
+  (void)workers;
+  (void)num_workers;
+  (void)lf_sync;
+#endif  // CONFIG_MULTITHREAD
+  {
     // Directly filter in the main thread.
     loop_filter_rows(frame, cm, xd, start_mi_row, end_mi_row, planes_to_lf,
                      lpf_opt_level);
   }
 }
 
+#if CONFIG_MULTITHREAD
 #if !CONFIG_REALTIME_ONLY || CONFIG_AV1_DECODER
 static inline void lr_sync_read(void *const lr_sync, int r, int c, int plane) {
-#if CONFIG_MULTITHREAD
   AV1LrSync *const loop_res_sync = (AV1LrSync *)lr_sync;
   const int nsync = loop_res_sync->sync_range;
 
@@ -545,17 +522,10 @@ static inline void lr_sync_read(void *const lr_sync, int r, int c, int plane) {
     }
     pthread_mutex_unlock(mutex);
   }
-#else
-  (void)lr_sync;
-  (void)r;
-  (void)c;
-  (void)plane;
-#endif  // CONFIG_MULTITHREAD
 }
 
 static inline void lr_sync_write(void *const lr_sync, int r, int c,
                                  const int sb_cols, int plane) {
-#if CONFIG_MULTITHREAD
   AV1LrSync *const loop_res_sync = (AV1LrSync *)lr_sync;
   const int nsync = loop_res_sync->sync_range;
   int cur;
@@ -583,13 +553,6 @@ static inline void lr_sync_write(void *const lr_sync, int r, int c,
     pthread_cond_broadcast(&loop_res_sync->cond_[plane][r]);
     pthread_mutex_unlock(&loop_res_sync->mutex_[plane][r]);
   }
-#else
-  (void)lr_sync;
-  (void)r;
-  (void)c;
-  (void)sb_cols;
-  (void)plane;
-#endif  // CONFIG_MULTITHREAD
 }
 
 // Allocate memory for loop restoration row synchronization
@@ -598,7 +561,6 @@ void av1_loop_restoration_alloc(AV1LrSync *lr_sync, AV1_COMMON *cm,
                                 int num_planes, int width) {
   lr_sync->rows = num_rows_lr;
   lr_sync->num_planes = num_planes;
-#if CONFIG_MULTITHREAD
   {
     int i, j;
 
@@ -626,7 +588,6 @@ void av1_loop_restoration_alloc(AV1LrSync *lr_sync, AV1_COMMON *cm,
       pthread_mutex_init(lr_sync->job_mutex, NULL);
     }
   }
-#endif  // CONFIG_MULTITHREAD
   CHECK_MEM_ERROR(cm, lr_sync->lrworkerdata,
                   aom_calloc(num_workers, sizeof(*(lr_sync->lrworkerdata))));
   lr_sync->num_workers = num_workers;
@@ -660,7 +621,6 @@ void av1_loop_restoration_alloc(AV1LrSync *lr_sync, AV1_COMMON *cm,
 void av1_loop_restoration_dealloc(AV1LrSync *lr_sync) {
   if (lr_sync != NULL) {
     int j;
-#if CONFIG_MULTITHREAD
     int i;
     for (j = 0; j < MAX_MB_PLANE; j++) {
       if (lr_sync->mutex_[j] != NULL) {
@@ -680,7 +640,6 @@ void av1_loop_restoration_dealloc(AV1LrSync *lr_sync) {
       pthread_mutex_destroy(lr_sync->job_mutex);
       aom_free(lr_sync->job_mutex);
     }
-#endif  // CONFIG_MULTITHREAD
     for (j = 0; j < MAX_MB_PLANE; j++) {
       aom_free(lr_sync->cur_sb_col[j]);
     }
@@ -783,7 +742,6 @@ static void enqueue_lr_jobs(AV1LrSync *lr_sync, AV1LrStruct *lr_ctxt,
 static AV1LrMTInfo *get_lr_job_info(AV1LrSync *lr_sync) {
   AV1LrMTInfo *cur_job_info = NULL;
 
-#if CONFIG_MULTITHREAD
   pthread_mutex_lock(lr_sync->job_mutex);
 
   if (!lr_sync->lr_mt_exit && lr_sync->jobs_dequeued < lr_sync->jobs_enqueued) {
@@ -792,9 +750,6 @@ static AV1LrMTInfo *get_lr_job_info(AV1LrSync *lr_sync) {
   }
 
   pthread_mutex_unlock(lr_sync->job_mutex);
-#else
-  (void)lr_sync;
-#endif
 
   return cur_job_info;
 }
@@ -828,9 +783,7 @@ static int loop_restoration_row_worker(void *arg1, void *arg2) {
   int lr_unit_row;
   int plane;
   int plane_w;
-#if CONFIG_MULTITHREAD
   pthread_mutex_t *job_mutex_ = lr_sync->job_mutex;
-#endif
   struct aom_internal_error_info *const error_info = &lrworkerdata->error_info;
 
   // The jmp_buf is valid only for the duration of the function that calls
@@ -838,11 +791,9 @@ static int loop_restoration_row_worker(void *arg1, void *arg2) {
   // before it returns.
   if (setjmp(error_info->jmp)) {
     error_info->setjmp = 0;
-#if CONFIG_MULTITHREAD
     pthread_mutex_lock(job_mutex_);
     lr_sync->lr_mt_exit = true;
     pthread_mutex_unlock(job_mutex_);
-#endif
     // In case of loop restoration multithreading, the worker on an even lr
     // block row waits for the completion of the filtering of the top-right and
     // bottom-right blocks. Hence, in case a thread (main/worker) encounters an
@@ -1063,9 +1014,7 @@ static void update_cdef_row_next_job_info(AV1CdefSync *const cdef_sync,
 // populates next job information and returns 1, else returns 0.
 static inline int get_cdef_row_next_job(AV1CdefSync *const cdef_sync,
                                         volatile int *cur_fbr, const int nvfb) {
-#if CONFIG_MULTITHREAD
   pthread_mutex_lock(cdef_sync->mutex_);
-#endif  // CONFIG_MULTITHREAD
   int do_next_row = 0;
   // Populates information needed for current job and update the row
   // index of the next row to be processed.
@@ -1074,9 +1023,7 @@ static inline int get_cdef_row_next_job(AV1CdefSync *const cdef_sync,
     *cur_fbr = cdef_sync->fbr;
     update_cdef_row_next_job_info(cdef_sync, nvfb);
   }
-#if CONFIG_MULTITHREAD
   pthread_mutex_unlock(cdef_sync->mutex_);
-#endif  // CONFIG_MULTITHREAD
   return do_next_row;
 }
 
@@ -1091,9 +1038,7 @@ static int cdef_sb_row_worker_hook(void *arg1, void *arg2) {
   AV1_COMMON *cm = cdef_worker->cm;
   const int nvfb = (cm->mi_params.mi_rows + MI_SIZE_64X64 - 1) / MI_SIZE_64X64;
 
-#if CONFIG_MULTITHREAD
   pthread_mutex_t *job_mutex_ = cdef_sync->mutex_;
-#endif
   struct aom_internal_error_info *const error_info = &cdef_worker->error_info;
 
   // The jmp_buf is valid only for the duration of the function that calls
@@ -1101,11 +1046,9 @@ static int cdef_sb_row_worker_hook(void *arg1, void *arg2) {
   // before it returns.
   if (setjmp(error_info->jmp)) {
     error_info->setjmp = 0;
-#if CONFIG_MULTITHREAD
     pthread_mutex_lock(job_mutex_);
     cdef_sync->cdef_mt_exit = true;
     pthread_mutex_unlock(job_mutex_);
-#endif
     // In case of cdef row-multithreading, the worker on a filter block row
     // (fbr) waits for the line buffers (top and bottom) copy of the above row.
     // Hence, in case a thread (main/worker) encounters an error before copying
@@ -1266,3 +1209,4 @@ int av1_get_intrabc_extra_top_right_sb_delay(const AV1_COMMON *cm) {
   // additional superblock delay when the intraBC tool is enabled.
   return cm->seq_params->sb_size == BLOCK_128X128 ? 2 : 4;
 }
+#endif  // CONFIG_MULTITHREAD

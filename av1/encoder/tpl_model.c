@@ -2245,11 +2245,14 @@ int av1_tpl_setup_stats(AV1_COMP *cpi, int approx_gop_eval,
       continue;
 
     init_mc_flow_dispenser(cpi, frame_idx, pframe_qindex);
+#if CONFIG_MULTITHREAD
     if (mt_info->num_workers > 1) {
       tpl_row_mt->sync_read_ptr = av1_tpl_row_mt_sync_read;
       tpl_row_mt->sync_write_ptr = av1_tpl_row_mt_sync_write;
       av1_mc_flow_dispenser_mt(cpi);
-    } else {
+    } else
+#endif  // CONFIG_MULTITHREAD
+    {
       mc_flow_dispenser(cpi);
     }
 #if CONFIG_BITRATE_ACCURACY

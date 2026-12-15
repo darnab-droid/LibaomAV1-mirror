@@ -131,11 +131,13 @@ typedef struct ThreadData {
   cfl_store_inter_block_visitor_fn_t cfl_store_inter_block_visit;
 } ThreadData;
 
+#if CONFIG_MULTITHREAD
 typedef struct AV1DecRowMTJobInfo {
   int tile_row;
   int tile_col;
   int mi_row;
 } AV1DecRowMTJobInfo;
+#endif  // CONFIG_MULTITHREAD
 
 typedef struct AV1DecRowMTSyncData {
 #if CONFIG_MULTITHREAD
@@ -161,6 +163,7 @@ typedef struct AV1DecRowMTSyncData {
   int num_threads_working;
 } AV1DecRowMTSync;
 
+#if CONFIG_MULTITHREAD
 typedef struct AV1DecRowMTInfo {
   int tile_rows_start;
   int tile_rows_end;
@@ -190,6 +193,7 @@ typedef struct AV1DecRowMTInfo {
   // decoding.
   int row_mt_exit;
 } AV1DecRowMTInfo;
+#endif  // CONFIG_MULTITHREAD
 
 typedef struct TileDataDec {
   TileInfo tile_info;
@@ -213,21 +217,21 @@ typedef struct EXTERNAL_REFERENCES {
   int num;
 } EXTERNAL_REFERENCES;
 
+#if CONFIG_MULTITHREAD
 typedef struct TileJobsDec {
   TileBufferDec *tile_buffer;
   TileDataDec *tile_data;
 } TileJobsDec;
 
 typedef struct AV1DecTileMTData {
-#if CONFIG_MULTITHREAD
   pthread_mutex_t *job_mutex;
-#endif
   TileJobsDec *job_queue;
   int jobs_enqueued;
   int jobs_dequeued;
   int alloc_tile_rows;
   int alloc_tile_cols;
 } AV1DecTileMT;
+#endif  // CONFIG_MULTITHREAD
 
 #if CONFIG_COLLECT_COMPONENT_TIMING
 #include "aom_ports/aom_timer.h"
@@ -283,7 +287,9 @@ typedef struct AV1Decoder {
 
   AVxWorker lf_worker;
   AV1LfSync lf_row_sync;
+#if CONFIG_MULTITHREAD
   AV1LrSync lr_row_sync;
+#endif  // CONFIG_MULTITHREAD
   AV1LrStruct lr_ctxt;
   AV1CdefSync cdef_sync;
   AV1CdefWorkerData *cdef_worker;
@@ -295,7 +301,9 @@ typedef struct AV1Decoder {
   int allocated_tiles;
 
   TileBufferDec tile_buffers[MAX_TILE_ROWS][MAX_TILE_COLS];
+#if CONFIG_MULTITHREAD
   AV1DecTileMT tile_mt_info;
+#endif  // CONFIG_MULTITHREAD
 
   // Each time the decoder is called, we expect to receive a full temporal unit.
   // This can contain up to one shown frame per spatial layer in the current
@@ -380,9 +388,9 @@ typedef struct AV1Decoder {
 #if CONFIG_MULTITHREAD
   pthread_mutex_t *row_mt_mutex_;
   pthread_cond_t *row_mt_cond_;
-#endif
 
   AV1DecRowMTInfo frame_row_mt_info;
+#endif  // CONFIG_MULTITHREAD
   aom_metadata_array_t *metadata;
 
   int context_update_tile_id;
@@ -458,9 +466,12 @@ aom_codec_err_t av1_copy_new_frame_dec(AV1_COMMON *cm,
 struct AV1Decoder *av1_decoder_create(BufferPool *const pool);
 
 void av1_decoder_remove(struct AV1Decoder *pbi);
+
+#if CONFIG_MULTITHREAD
 void av1_dealloc_dec_jobs(struct AV1DecTileMTData *tile_mt_info);
 
 void av1_dec_row_mt_dealloc(AV1DecRowMTSync *dec_row_mt_sync);
+#endif  // CONFIG_MULTITHREAD
 
 void av1_dec_free_cb_buf(AV1Decoder *pbi);
 
